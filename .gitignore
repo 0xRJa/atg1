@@ -1,0 +1,36 @@
+# ==============================================================================
+# Directory Exclusions
+# ==============================================================================
+
+# Exclude /out completely
+/out/
+
+# Toolchain: Ignore everything EXCEPT readme.md
+/msvc42_toolchain/*
+!/msvc42_toolchain/readme.md
+
+# Target: Ignore everything EXCEPT the symbol manifest used by the matching scripts.
+# game_master.obj holds the original game's code: regenerate it locally with
+# scripts/export_game_master.py.
+/target/*
+!/target/exported_symbols.json
+
+# ==============================================================================
+# General Binary & Compiled Output Exclusions
+# ==============================================================================
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.exe
+*.asm
+*.obj
+
+.vs/**
+# CMake outputs, downloaded dependencies and the msvc42_build.bat objects.
+/build/
+
+# Local matching experiments and Python bytecode.
+/scratch_*/
+__pycache__/
+*.pyc

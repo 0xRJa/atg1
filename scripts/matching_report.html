@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matching · atg1</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d2321;--muted:#68716d;--line:#e3e6e2;--hover:#f1f3f0;
+--full:#1f8a5b;--high:#7cc49b;--mid:#e0b04a;--low:#d9694f;--track:#e8ebe7;--warn-bg:#fff4dd;--warn-ink:#7a5208}
+@media (prefers-color-scheme:dark){:root{--bg:#151817;--panel:#1d2120;--ink:#e6eae7;--muted:#98a29d;--line:#2d3331;
+--hover:#252a28;--track:#2c3230;--warn-bg:#3a2f16;--warn-ink:#f1cf86}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:32px 0 8px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.meta{color:var(--muted);font-size:12px}
+code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card b{display:block;font-size:26px;font-weight:600;letter-spacing:-.02em}
+.card span{color:var(--muted);font-size:12px}
+.note{color:var(--muted);font-size:12px;margin:4px 0 0}
+.warn{background:var(--warn-bg);color:var(--warn-ink);border-radius:8px;padding:10px 14px;margin:12px 0;font-size:13px}
+.warn ul{margin:4px 0 0;padding-left:18px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:20px 0 10px}
+input[type=search]{flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+label{color:var(--muted);font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600;cursor:pointer;user-select:none;background:var(--panel)}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.unit{cursor:pointer}
+tr.unit:hover,tr.fn:hover{background:var(--hover)}
+tr.fn td{font-size:13px;background:var(--bg)}
+tr.fn td:first-child{padding-left:32px}
+td.name{white-space:normal;word-break:break-all}
+.bar{display:inline-block;width:90px;height:7px;border-radius:4px;background:var(--track);vertical-align:middle;margin-right:8px;overflow:hidden}
+.bar i{display:block;height:100%}
+.caret{display:inline-block;width:12px;color:var(--muted)}
+.muted{color:var(--muted)}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:8px 0}
+summary{padding:10px 14px;cursor:pointer}
+details table{border:0;border-top:1px solid var(--line);border-radius:0}
+details .note{padding:0 14px 8px}
+@media (max-width:640px){.hide-sm{display:none}.bar{width:50px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Matching progress</h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <div id="warnings"></div>
+  <div class="cards" id="cards"></div>
+  <p class="note">Score = objdiff's comparison-view match (the number the objdiff UI shows), weighted by function size.
+    Only units directly under <code>src/game</code> count; everything else is listed at the bottom and never affects the totals.</p>
+
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search functions or files…" autocomplete="off">
+    <label><input type="checkbox" id="open"> Only functions below 99%</label>
+    <label><input type="checkbox" id="expand"> Expand all</label>
+  </div>
+  <table>
+    <thead><tr>
+      <th data-k="name">File</th>
+      <th data-k="percent" class="num">Match</th>
+      <th data-k="over99" class="num">Over 99%</th>
+      <th data-k="left" class="num hide-sm">Left</th>
+      <th data-k="bytes" class="num hide-sm">Bytes</th>
+    </tr></thead>
+    <tbody id="units"></tbody>
+  </table>
+
+  <h2>Not counted</h2>
+  <div id="excluded"></div>
+</main>
+<script type="application/json" id="data">/*REPORT_DATA*/</script>
+<script>
+const R = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pct = p => p >= 100 ? '100%' : (Math.floor(p * 100) / 100).toFixed(2) + '%';
+const color = p => p >= 100 ? 'var(--full)' : p >= 90 ? 'var(--high)' : p >= 50 ? 'var(--mid)' : 'var(--low)';
+const bar = p => `<span class="bar"><i style="width:${Math.max(0, Math.min(100, p))}%;background:${color(p)}"></i></span>`;
+const num = n => n.toLocaleString('en-US');
+
+// Header, warnings, summary cards
+const s = R.summary;
+$('meta').innerHTML = [R.revision && `<code>${esc(R.revision)}</code>`, esc(new Date(R.generated).toLocaleString()),
+  esc(R.objdiff || '')].filter(Boolean).join(' · ');
+const warns = [...(R.build_failed ? ['The object build failed; this snapshot may be incomplete.'] : []), ...R.warnings];
+if (warns.length) $('warnings').innerHTML = `<div class="warn"><b>${warns.length} warning${warns.length > 1 ? 's' : ''}</b><ul>${warns.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
+$('cards').innerHTML = [
+  [pct(s.percent), 'overall match'],
+  [`${num(s.over99)} / ${num(s.functions)}`, 'functions over 99%'],
+  [num(s.functions - s.over99), 'functions left'],
+  [`${R.units.filter(u => u.over99 === u.functions).length} / ${R.units.length}`, 'files fully matched'],
+].map(([v, l]) => `<div class="card"><b>${v}</b><span>${l}</span></div>`).join('');
+
+// Counted units table
+for (const u of R.units) u.left = u.functions - u.over99;
+let sortKey = 'name', sortDir = 1;
+const opened = new Set();
+function render() {
+  const q = $('q').value.trim().toLowerCase(), onlyOpen = $('open').checked, all = $('expand').checked;
+  const units = [...R.units].sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * sortDir);
+  const out = [];
+  for (const u of units) {
+    const fileHit = q && u.name.toLowerCase().includes(q);
+    let rows = u.rows.filter(r => !onlyOpen || r.percent < 99);
+    if (q && !fileHit) rows = rows.filter(r => r.name.toLowerCase().includes(q) || r.address.toLowerCase().includes(q));
+    if ((q || onlyOpen) && !rows.length && !fileHit) continue;
+    const show = all || opened.has(u.name) || (q && !fileHit);
+    out.push(`<tr class="unit" data-u="${esc(u.name)}"><td><span class="caret">${show ? '▾' : '▸'}</span>${esc(u.name)}${u.built ? '' : ' <span class="muted">(no object)</span>'}</td>`
+      + `<td class="num">${bar(u.percent)}${pct(u.percent)}</td><td class="num">${u.over99} / ${u.functions}</td>`
+      + `<td class="num hide-sm">${u.left || ''}</td><td class="num hide-sm">${num(u.bytes)}</td></tr>`);
+    if (show) for (const r of [...rows].sort((a, b) => a.percent - b.percent || a.address.localeCompare(b.address)))
+      out.push(`<tr class="fn"><td class="name">${esc(r.name)} <span class="muted"><code>${r.address}</code></span></td>`
+        + `<td class="num">${bar(r.percent)}${pct(r.percent)}</td><td></td><td class="hide-sm"></td><td class="num hide-sm">${num(r.size)}</td></tr>`);
+  }
+  $('units').innerHTML = out.join('') || '<tr><td colspan="5" class="muted">No matches.</td></tr>';
+}
+$('units').addEventListener('click', e => {
+  const tr = e.target.closest('tr.unit'); if (!tr) return;
+  const n = tr.dataset.u; opened.has(n) ? opened.delete(n) : opened.add(n); render();
+});
+document.querySelectorAll('th[data-k]').forEach(th => th.addEventListener('click', () => {
+  const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (k === 'name' ? 1 : -1); sortKey = k; render();
+}));
+['q', 'open', 'expand'].forEach(id => $(id).addEventListener('input', render));
+render();
+
+// Not-counted groups
+$('excluded').innerHTML = R.excluded.filter(g => g.functions).map(g => `<details${g.key === 'unmapped' ? ' open' : ''}>
+  <summary><b>${esc(g.title)}</b> <span class="muted">· ${num(g.functions)} functions · ${num(g.bytes)} bytes</span></summary>
+  <p class="note">${esc(g.note)}</p>
+  <table><tbody>${g.rows.map(r => `<tr><td class="name">${esc(r.name)}${r.unit ? ` <span class="muted">${esc(r.unit)}</span>` : ''}</td>`
+    + `<td class="num"><code>${r.address}</code></td><td class="num hide-sm">${num(r.size)}</td></tr>`).join('')}</tbody></table>
+</details>`).join('');
+</script>
+</body>
+</html>
